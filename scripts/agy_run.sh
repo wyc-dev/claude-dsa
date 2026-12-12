@@ -1,0 +1,43 @@
+#!/bin/bash
+# agy_run.sh <run-dir> <key> <worktree> [resume]
+#
+# Runs one headless Antigravity worker in <worktree> on <run-dir>/brief-<key>.md (after
+# <run-dir>/common.md, when there is one). It may edit files and run only the commands an allow
+# rule names: headless mode denies the rest (see SKILL.md). Its events stream through
+# worker_feed.py, which prints its reasoning, tool steps and replies live (open this background
+# task in Claude Code to watch), keeps the raw stream in <run-dir>/out-<key>.jsonl and the final
+# result in <run-dir>/out-<key>.json. Errors go to <run-dir>/err-<key>.log.
+#
+# With "resume" as the fourth argument it continues the worker's own conversation with
+# <run-dir>/followup-<key>.md (what failed, what to change) in place of the brief.
+set -u
+RUN="$1"; KEY="$2"; TREE="$3"; MODE="${4:-start}"
+cd "$TREE" || { echo "worker $KEY: no such worktree $TREE"; exit 2; }
+command -v agy >/dev/null || { echo "worker $KEY: agy is not installed"; exit 2; }
+
+MARK="AGY-WORKER $(basename "$RUN")/$KEY"
+if [ "$MODE" = "resume" ]; then
+  CONV=$(python3 -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1]).get("conversation_id",""))' "$RUN/out-$KEY.json" 2>/dev/null)
+  [ -n "$CONV" ] || { echo "worker $KEY: no conversation to resume (out-$KEY.json has none)"; exit 2; }
+  ROUND=$(ls "$RUN" | grep -c "^out-$KEY\.round")
+  mv "$RUN/out-$KEY.json" "$RUN/out-$KEY.round$ROUND.json"
+  [ -f "$RUN/out-$KEY.jsonl" ] && mv "$RUN/out-$KEY.jsonl" "$RUN/out-$KEY.round$ROUND.jsonl"
+  PROMPT="$MARK (follow-up)
+$(cat "$RUN/followup-$KEY.md")"
+  set -- --conversation "$CONV"
+else
+  PROMPT="$MARK
+$( [ -f "$RUN/common.md" ] && cat "$RUN/common.md"; echo; cat "$RUN/brief-$KEY.md")"
+  set --
+fi
+
+: > "$RUN/out-$KEY.json"; : > "$RUN/out-$KEY.jsonl"
+FEED="$(cd "$(dirname "$0")" && pwd)/worker_feed.py"
+MODEL="${AGY_MODEL:-gemini-4-neon-high}"
+start=$(date +%s)
+agy "$@" -p "$PROMPT" --mode accept-edits --output-format stream-json --print-timeout "${AGY_TIMEOUT:-3600s}" --model "$MODEL" 2> "$RUN/err-$KEY.log" \
+  | python3 -I "$FEED" agy "$RUN" "$KEY" "$TREE"
+code=${PIPESTATUS[0]}
+echo "worker $KEY (agy $MODEL) exit=$code secs=$(( $(date +%s) - start ))"
+echo "--- stderr"; grep -v '^root agent idle;' "$RUN/err-$KEY.log" | tail -c 800
+echo "--- changed"; git status --short | head -40

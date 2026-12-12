@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claude-dsa workers</title>
+<style>
+  :root { color-scheme: dark; --bg: #0e1719; --panel: #142124; --line: #24383b; --ink: #e6f1ef; --muted: #94a5a6; --signal: #45c7a8; --warn: #e0b34f; --down: #f08078; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #f5f8f7; --panel: #ffffff; --line: #d9e3e1; --ink: #14201f; --muted: #5d6f6e; --signal: #17806a; --warn: #9a6a00; --down: #b3392f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, "PingFang HK", "Noto Sans TC", system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .muted { color: var(--muted); }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
+  .quota { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; }
+  .total, .bar { border-radius: 5px; background: var(--line); overflow: hidden; }
+  .total { height: 10px; margin: 8px 0 16px; } .bar { height: 8px; margin: 10px 0 6px; }
+  .total > i, .bar > i { display: block; height: 100%; background: var(--signal); border-radius: inherit; transition: width 600ms; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 16px 14px; min-width: 0; }
+  section h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 16px; margin: 0 0 2px; font-weight: 600; }
+  .state { font-size: 12.5px; font-weight: 500; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .state.run { color: var(--signal); border-color: var(--signal); }
+  .state.stop { color: var(--warn); border-color: var(--warn); }
+  .engine { font-size: 11.5px; font-weight: 600; padding: 0 7px; margin-right: 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted); letter-spacing: .02em; }
+  .now { margin: 8px 0; padding: 8px 10px; border-left: 2px solid var(--signal); background: color-mix(in srgb, var(--signal) 7%, transparent); border-radius: 0 6px 6px 0; overflow-wrap: anywhere; }
+  .now .thought { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  li { display: flex; gap: 8px; align-items: baseline; padding: 1.5px 0; color: var(--muted); }
+  li .tick { width: 1.1em; flex: none; }
+  li.done { color: var(--ink); } li.done .tick { color: var(--signal); }
+  details { margin-top: 10px; } summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .files li { justify-content: space-between; color: var(--ink); } .files .mono { overflow-wrap: anywhere; }
+  .note { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .note.bad { border-color: var(--down); }
+  .stale { color: var(--down); }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+  footer { margin-top: 18px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">claude-dsa workers</h1><span class="muted" id="when"></span></header>
+  <div class="quota muted" id="quota"></div>
+  <div class="total"><i id="total" style="width:0"></i></div>
+  <div class="note" id="main" hidden></div>
+  <div class="grid" id="grid"></div>
+  <footer class="muted" id="foot"></footer>
+</main>
+<script>
+const zh = (navigator.language || "").toLowerCase().startsWith("zh");
+const T = zh ? {
+  updated: "更新於 ", sec: " 秒前", min: " 分鐘前", items: " 項", lines: "已寫 ", linesUnit: " 行", now: "而家：", thinking: "諗緊",
+  steps: " 步", out: "輸出 ", fresh: "新輸入 ", cached: "快取 ", files: "檔案", report: "工人自己嘅報告（未核實）", checked: "Claude 檢查：", integrator: "Claude（整合）：",
+  denied: "被拒絕嘅動作：", error: "錯誤輸出：", isNew: "新檔", isChanged: "已改", left: "剩餘",
+  states: { running: "進行中", finished: "已交貨", "not started": "未開始", "not running": "冇喺度行", stopped: "停咗" },
+  verbs: { reading: "讀緊", writing: "寫緊", editing: "改緊", searching: "搜尋緊", listing: "睇目錄", finding: "搵檔案", "writing its report": "寫緊報告", running: "執行緊", ran: "跑完" },
+  foot: "進度條係按「邊啲檔案已經寫好」估算，唔代表測試已過。測試、整合同檢查由 Claude 喺工人交貨之後做。頁面每 4 秒自動更新。",
+} : {
+  updated: "updated ", sec: " s ago", min: " min ago", items: " items", lines: "", linesUnit: " lines written", now: "Now: ", thinking: "thinking",
+  steps: " steps", out: "out ", fresh: "new in ", cached: "cached ", files: "Files", report: "The worker's own report (not verified)", checked: "Claude's check: ", integrator: "Claude (integrating): ",
+  denied: "Denied actions: ", error: "Error output: ", isNew: "new", isChanged: "changed", left: "left",
+  states: {}, verbs: {},
+  foot: "The bars count which files have been written; they do not say the tests pass. Claude runs the tests and integrates after a worker finishes. This page refreshes every 4 seconds.",
+};
+const el = (tag, value, cls) => { const node = document.createElement(tag); if (cls) node.className = cls; if (value !== undefined) node.textContent = value; return node; };
+const ago = (s) => s < 90 ? Math.round(s) + T.sec : Math.round(s / 60) + T.min;
+const k = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "k" : String(n);
+const stateText = (state) => { const [head, ...rest] = state.split(": "); return (T.states[head] || head) + (rest.length ? "：" + rest.join(": ") : ""); };
+const verbText = (last) => { for (const [from, to] of Object.entries(T.verbs)) if (last.startsWith(from)) return to + last.slice(from.length); return last; };
+document.getElementById("foot").textContent = T.foot;
+async function refresh() {
+  let data;
+  try { data = await (await fetch("status.json?" + Date.now(), { cache: "no-store" })).json(); } catch { return; }
+  document.title = data.title; document.getElementById("title").textContent = data.title;
+  const age = Date.now() / 1000 - data.at;
+  const when = document.getElementById("when");
+  when.textContent = T.updated + ago(age); when.className = age > 30 ? "stale" : "muted";
+  document.getElementById("quota").replaceChildren(...data.quota.map((row) => el("span", row.name.replace("Limit Remaining", T.left) + " " + row.left)));
+  const main = document.getElementById("main");
+  main.hidden = !data.integrator; main.textContent = data.integrator ? T.integrator + data.integrator : "";
+  let done = 0, all = 0;
+  const cards = data.workers.map((worker) => {
+    const section = el("section");
+    const got = worker.checks.filter((check) => check.done).length;
+    done += got; all += worker.checks.length;
+    const head = el("h2");
+    const name = el("span"); name.append(el("span", worker.engine === "codex" ? "Codex" : "Antigravity", "engine"), worker.title);
+    head.append(name, el("span", stateText(worker.state), "state " + (worker.state === "running" ? "run" : worker.state === "finished" ? "" : "stop")));
+    section.append(head, el("div", [worker.branch, got + " / " + worker.checks.length + T.items, T.lines + worker.lines + T.linesUnit].filter(Boolean).join(" · "), "muted mono"));
+    const bar = el("div", undefined, "bar"); const fill = el("i"); fill.style.width = (worker.checks.length ? 100 * got / worker.checks.length : 0) + "%"; bar.append(fill); section.append(bar);
+    const a = worker.activity;
+    if (a && worker.state === "running") {
+      const now = el("div", undefined, "now");
+      now.append(el("div", T.now + (a.last ? verbText(a.last) : T.thinking)));
+      if (a.thought) now.append(el("div", a.thought, "thought"));
+      section.append(now);
+    }
+    if (a) section.append(el("div", [a.model, a.steps + T.steps, T.out + k(a.out), T.fresh + k(a.in), T.cached + k(a.cached)].filter(Boolean).join(" · "), "muted mono"));
+    const list = el("ul");
+    for (const check of worker.checks) { const li = el("li", undefined, check.done ? "done" : ""); li.append(el("span", check.done ? "✓" : "·", "tick"), el("span", check.name)); list.append(li); }
+    section.append(list);
+    if (worker.note) section.append(el("div", T.checked + worker.note, "note"));
+    if (worker.denied.length) section.append(el("div", T.denied + worker.denied.join(", "), "note bad"));
+    {
+      // agy prints progress lines on stderr ("root agent idle; waiting ... for N background task(s)") and codex notes that it read the prompt from stdin: status, not errors.
+      const errLines = (worker.error || "").split("\n").filter((l) => l.trim() && !/^root agent idle;|^Reading additional input from stdin/.test(l.trim()));
+      if (errLines.length && worker.state !== "running") section.append(el("div", T.error + errLines.join("\n"), "note bad"));
+    }
+    if (worker.files.length) {
+      const details = el("details"); details.open = localStorage.getItem("open-" + worker.key) === "1";
+      details.addEventListener("toggle", () => localStorage.setItem("open-" + worker.key, details.open ? "1" : "0"));
+      details.append(el("summary", T.files + " (" + worker.files.length + ")"));
+      const files = el("ul", undefined, "files");
+      for (const file of worker.files) { const li = el("li"); li.append(el("span", file.path, "mono"), el("span", (file.state === "new" ? T.isNew : T.isChanged) + " · " + file.lines, "muted mono")); files.append(li); }
+      details.append(files); section.append(details);
+    }
+    if (worker.report) { const details = el("details"); details.append(el("summary", T.report), el("pre", worker.report)); section.append(details); }
+    return section;
+  });
+  document.getElementById("grid").replaceChildren(...cards);
+  document.getElementById("total").style.width = (all ? 100 * done / all : 0) + "%";
+}
+refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>
