@@ -24,7 +24,7 @@ I built it to ship [MATS](https://app.mats.trading), a 24/7 AI trading platform,
                  progress page on 127.0.0.1 (all workers at once)
 ```
 
-1. **Pick the engine per package.** Codex runs commands inside its sandbox (writes only in its worktree, no network, never asks for approval), so it gets the work that needs a test loop: logic, refactors, bug hunts, test suites, investigations and reviews. Antigravity's headless mode denies commands, so it gets work that is right on a careful read: UI, copy and i18n, styles, well-specified pure modules, docs. With several packages, Claude uses both, which also spreads the quota.
+1. **Pick the engine per package.** Codex runs commands inside its sandbox (writes only in its worktree and temp folders, no network, never asks for approval), so it gets the work that needs a test loop: logic, refactors, bug hunts, test suites, investigations and reviews. Antigravity's headless mode denies commands, so it gets work that is right on a careful read: UI, copy and i18n, styles, well-specified pure modules, docs. With several packages, Claude uses both, which also spreads the quota.
 2. **Contract and stubs first.** Workers cannot talk to each other, so Claude commits one file of shared types and a stub for every cross-package module (real signatures, bodies that throw "not built"). Each worker gets its own branch and worktree from that commit and a list of files it owns; no file is on two lists.
 3. **Briefs.** Each worker gets `common.md` (the rules) plus its own brief: its files, exactly what to read, deliverables in order with checkable "done" criteria, the commands it may run, and the decisions it cannot know.
 4. **Watch them think.** Claude's own sub-agents show their work as it happens; another CLI would be one silent shell. `scripts/worker_feed.py` turns each CLI's event stream into a readable live feed on its background task, so you open the task in Claude Code and see the worker reason, run and edit:
@@ -40,7 +40,7 @@ I built it to ship [MATS](https://app.mats.trading), a 24/7 AI trading platform,
    === RESULT b (codex) · SUCCESS · in … · cached … · out … · reasoning …
    ```
 
-   Codex's 💭 lines are its reasoning summaries; Antigravity's are read from its own transcript. Claude does not stream the feed into the conversation (that would spend its tokens on what you can already see); it reads only the `=== RESULT` block when a worker ends.
+   Antigravity's 💭 lines are its real reasoning, read from its own transcript. GPT-6.3 Astra keeps its reasoning encrypted and publishes no summary, so a Codex worker is briefed to narrate instead: before each step it says what it will do and why (💬), and tool errors it only logs on stderr show as ✗. Models that do publish summaries show them as 💭. Claude does not stream the feed into the conversation (that would spend its tokens on what you can already see); it reads only the `=== RESULT` block when a worker ends.
 5. **Progress page.** For runs with several workers, `scripts/dsa_status.py` serves `assets/dashboard.html` on `127.0.0.1`: per worker, its engine, checklist, current step and latest thought, steps and tokens, changed files, errors, its final report and Claude's verification notes, plus Antigravity's quota left.
 6. **Verify, don't trust.** A worker's "all tests pass" is a claim. Claude reads each diff, reruns the tests, linter and typecheck itself, writes what it found onto the page, and sends failures back to the same conversation or thread (`resume`) before merging.
 
@@ -50,7 +50,7 @@ It also handles **single jobs** (one fix, one module, "find where X is computed"
 
 - Claude Code
 - At least one of:
-  - **Codex CLI**, signed in (`codex login status`). Built against 0.177.3. Note: the Homebrew cask of 0.177.3 does not ship `codex-code-mode-host`, and without it every tool call fails ("Blocked by a missing Codex execution host"). The npm build (`npm i -g @openai/codex`) includes it; or point `CODEX_BIN` at a working binary.
+  - **Codex CLI**, signed in (`codex login status`). Built against 0.177.3. Note: the Homebrew cask of 0.177.3 does not ship `codex-code-mode-host`, and without it every tool call fails ("Blocked by a missing Codex execution host"). The npm build includes it. To keep the cask (other apps may depend on it) and still use the npm build: `npm install -g --prefix ~/.local/share/codex-npm @openai/codex` and `ln -s ~/.local/share/codex-npm/bin/codex ~/.local/bin/codex` (with `~/.local/bin` ahead of Homebrew on `PATH`), or point `CODEX_BIN` at it.
   - **Antigravity CLI** (`agy`), signed in. Built against 1.5.25–1.5.29.
 - Python 3 and git
 - A git repository to work in
@@ -91,7 +91,7 @@ Antigravity workers can run specific commands (tests, lint) if you add `permissi
 | --- | --- |
 | `SKILL.md` | The skill: choosing the engine, splitting work, contract and stubs, briefs, the live feed, the progress page, running, verifying, reporting |
 | `references/common-brief.md` | Templates for `common.md` (per engine), a worker brief and a follow-up |
-| `scripts/codex_run.sh` | Runs one headless Codex worker in its worktree (`start` or `resume`) |
+| `scripts/codex_run.sh` | Runs one headless Codex worker in its worktree (`start` or `resume`, re-applying the sandbox on resume) |
 | `scripts/agy_run.sh` | Runs one headless Antigravity worker in its worktree (`start` or `resume`) |
 | `scripts/worker_feed.py` | Turns either CLI's event stream into the live feed and saves the raw events |
 | `scripts/dsa_status.py` | Collector and local server for the progress page; reads `workers.json`, writes `status.json` |
