@@ -55,5 +55,5 @@ agy "$@" -p "$PROMPT" --mode accept-edits --output-format stream-json --print-ti
 code=${PIPESTATUS[0]}
 echo "worker $KEY (agy $MODEL) exit=$code secs=$(( $(date +%s) - start ))"
 echo "--- stderr"; grep -v '^root agent idle;' "$RUN/err-$KEY.log" | tail -c 800
-echo "--- changed"; git status --short | head -40
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 && { echo "--- changed"; git status --short | head -40; }
 exit "$code"
