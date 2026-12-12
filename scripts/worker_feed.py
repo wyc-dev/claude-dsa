@@ -7,7 +7,7 @@ Reads the CLI's JSON events on stdin (`codex exec --json`, or `agy -p … --outp
 stream-json`), appends every raw line to <run-dir>/out-<key>.jsonl, and prints as they happen:
 
     💭 reasoning   ▶ a command   ✓ / ✗ its exit (with the last lines of output)
-    · a file read or search   ✎ an edit   💬 what the worker says   ⛔ a denied action
+    · a file read or search   🔎 a web search   ✎ an edit   💬 what the worker says   ⛔ a denied action
 
 The run scripts start it as a Claude Code background task, so the user opens that task and
 watches the worker work. Where the reasoning comes from:
@@ -184,8 +184,11 @@ class Feed:
                 self.block("💬", item.get("text") or "")
         elif what == "todo_list" and kind in ("item.started", "item.updated"):
             self.say("☐", "plan", [("✓ " if step.get("completed") else "· ") + str(step.get("text")) for step in item.get("items") or []])
-        elif what in ("web_search", "mcp_tool_call") and kind == "item.started":
-            self.say("·", f"{what.replace('_', ' ')} {item.get('query') or item.get('tool') or ''}")
+        elif what == "web_search" and kind == "item.completed":
+            action = item.get("action") or {}
+            self.say("🔎", item.get("query") or action.get("query") or action.get("url") or "web search")
+        elif what == "mcp_tool_call" and kind == "item.started":
+            self.say("·", f"mcp {item.get('server', '')} {item.get('tool') or ''}")
         elif what == "error" and kind == "item.completed":
             self.say("✗", item.get("message") or "error")
 

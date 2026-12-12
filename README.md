@@ -77,6 +77,7 @@ Examples:
 | `CODEX_EFFORT` | `high` | Codex reasoning effort |
 | `CODEX_SANDBOX` | `workspace-write` | `read-only` for review and research jobs |
 | `CODEX_ADD_DIR` | none | One extra writable folder (e.g. a lock directory your test wrapper writes to) |
+| `CODEX_SEARCH` | off | `live` or `cached`: lets a Codex worker search the web (research jobs) |
 | `CODEX_BIN` | `codex` on `PATH` | A different Codex binary |
 | `AGY_MODEL` | `gemini-4-neon-high` | Antigravity model, passed on every run (`agy models` lists ids) |
 | `AGY_TIMEOUT` | `3600s` | Bound on one Antigravity run |

@@ -16,7 +16,9 @@
 #
 # CODEX_MODEL (default gpt-6.3-astra), CODEX_EFFORT (default high), CODEX_SANDBOX (default
 # workspace-write; read-only for review or research), CODEX_ADD_DIR (one extra writable folder,
-# e.g. a lock directory the project's test wrapper writes to), CODEX_BIN (a different binary).
+# e.g. a lock directory the project's test wrapper writes to), CODEX_BIN (a different binary),
+# CODEX_SEARCH (live or cached: lets the worker search the web, for research jobs; off by default).
+# A <worktree> that is not a git repository (a research folder) is allowed.
 set -u
 [ $# -ge 3 ] && [ $# -le 4 ] || { echo "usage: codex_run.sh <run-dir> <key> <worktree> [resume]"; exit 2; }
 RUN="$(cd "$1" 2>/dev/null && pwd)" || { echo "worker $2: no run directory $1"; exit 2; }
@@ -33,6 +35,12 @@ MARK="CODEX-WORKER $(basename "$RUN")/$KEY"
 # through. The reasoning summary shows as 💭 lines for models that publish one (gpt-6.3-astra does not).
 FLAGS=(-m "$MODEL" -c "model_reasoning_effort=\"${CODEX_EFFORT:-high}\"" -c 'model_reasoning_summary="detailed"'
        -c 'approval_policy="never"' --json -o "$RUN/last-$KEY.md")
+case "${CODEX_SEARCH:-}" in
+  "") ;;
+  live|cached) FLAGS+=(-c "web_search=\"$CODEX_SEARCH\"") ;;
+  *) echo "worker $KEY: CODEX_SEARCH must be live or cached"; exit 2 ;;
+esac
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || FLAGS+=(--skip-git-repo-check)
 
 if [ "$MODE" = "resume" ]; then
   [ -f "$RUN/followup-$KEY.md" ] || { echo "worker $KEY: no $RUN/followup-$KEY.md"; exit 2; }
